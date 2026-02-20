@@ -10,6 +10,7 @@ import torchvision.transforms.v2 as v2
 
 
 from datagen2_isaacsim.isaac_utils import create_empty, set_transform
+from utils import get_model_device
 from hardwares import ZedMini
 from rollout_datastructs import Observation, ObsAction, Action, Image, SceneObj
 import transform_utils
@@ -215,15 +216,6 @@ def get_obs(robot) -> Observation:
             right_pose,
             depth,
     )
-
-def get_model_device(model):
-    for p in model.parameters():
-        return p.device
-
-    for b in model.buffers():
-        return b.device
-
-    return "cpu"
 
 def next_direction(robot, inpt: StereoSample) -> np.ndarray: 
     new_direction = robot.next_direction_model(inpt) 
