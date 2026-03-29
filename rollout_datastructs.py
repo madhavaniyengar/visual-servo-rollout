@@ -8,7 +8,7 @@ import numpy as np
 import cv2
 
 from datastructs import StereoSample
-import transform_utils as tu
+from . import transform_utils as tu
 
 
 # class Wireframe(SceneObj):

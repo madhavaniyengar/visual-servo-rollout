@@ -12,9 +12,9 @@ import imageio
 from train import create_model, create_transforms
 from datastructs import StereoSample
 from modelutils import Transform, box2robot
-from rollout_datastructs import Step, Image, SceneObj
-from datagen2_isaacsim.isaac_utils import create_empty, set_transform
 import utils
+
+from .rollout_datastructs import Step, Image, SceneObj
 
 
 def pfind(prim_str, stage):
@@ -103,6 +103,12 @@ def sample_in_box(corner1, corner2, n=1):
 
 def get_image(camera) -> Image:
     return Image(camera.get_rgb(), camera.get_intrinsics_matrix(), camera.path)
+
+def get_image_zed(camera) -> StereoSample:
+    return StereoSample(
+        left_img=camera.get_left_rgb(),
+        right_img=camera.get_right_rgb(),
+    )
 
 def spawn_n_robots(config, parent: SceneObj, direction_policy_factory, *, n: int, visualize_direction: bool):
     model_config = utils.load_config(config.model_config_path)

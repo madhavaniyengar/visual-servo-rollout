@@ -10,10 +10,11 @@ import omni.replicator.core as rep
 from omni.isaac.core.utils.stage import get_current_stage
 import isaacsim.core.utils.numpy.rotations as rot_utils_np
 from isaacsim.sensors.camera import Camera
+
 from datagen2_isaacsim.isaac_utils import create_empty, setup_camera, set_transform, setup_render_product
 
-from rollout_datastructs import SceneObj, RolloutCamera
-import rollout_utils as ru
+from .rollout_datastructs import SceneObj, RolloutCamera
+from . import rollout_utils as ru
 
 class ZedMini(SceneObj):
     """Zed Mini stereo camera simulation using Isaac Sim Camera API.

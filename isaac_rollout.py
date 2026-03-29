@@ -1,5 +1,4 @@
 import os
-from functools import partial
 import itertools
 import threading
 from dataclasses import dataclass, fields
@@ -15,10 +14,14 @@ import tyro
 import imageio
 from isaacsim import SimulationApp
 
-import transform_utils as tu
-
-from rollout_datastructs import Image, ObsAction, Step, SceneObj, RolloutCamera, SimWorld, Empty
+from datastructs import StereoSample
 import utils
+
+from  . import transform_utils as tu
+from .prm.prm import PRM
+from .ipl_utils import Plenoptic, PlanningRobot, CollisionChecker, find_prims
+from .prm.ensemble_variance import EnsembleVarianceEstimator
+from .rollout_datastructs import Image, ObsAction, Step, SceneObj, RolloutCamera, SimWorld, Empty
 
 class IsaacSimWorld:
     def __init__(self, stage, world, sim_app, config, obj_registry):
@@ -32,19 +35,17 @@ class IsaacSimWorld:
 @dataclass
 class Config:
     headless: bool = False
-    model_config_path: str = "experiment_configs/best_rollout.yaml"
-    scene_path : str ='visual-servo-rollout/output_scene.usdz'
+    scene_path: str = 'visual-servo-rollout/real_workbench_cluttered.usd'
     n_steps: int = 100
     e_cam_init_pos: tuple[float, float, float] = (-0.5018, 0.00, 0.25)
-    center_box_predictions: bool = False
 
     near_corner: tuple[float, float, float] = (0.55, -0.15, 0.05)
     far_corner: tuple[float, float, float] = (0.65, 0.15, 0.15)  # going to be defined in the box coordinate frame
-    robot_init_rot: tuple[float, float, float] = (0., 0., 180.)
-    n_robots: int = 10
-    step_size: float = 0.001
-    direction_use_moving_avg: bool = True
-    direction_moving_avg_buffer_len: int = 20
+    robot_init_rot: tuple[float, float, float] = (90, 0, -90) # changed this
+    robot_init_pose: tuple[float, float, float] = (0.65, 0.15, 0.15)
+
+    ensemble_checkpoint_path: str = "visual-servo-rollout/prm/ensemble_variance/checkpoints"
+    familiarity_threshold: float = 1.5
 
     debug: bool = False
 
@@ -109,8 +110,8 @@ def setup_isaacsim(config) -> IsaacSimWorld:
     from omni.isaac.core.utils.stage import get_current_stage
     from isaacsim.core.utils.rotations import euler_angles_to_quat, quat_to_rot_matrix
 
-    import robot as robo
-    import rollout_utils as ru
+    from . import robot as robo
+    from . import rollout_utils as ru
 
     omni.usd.get_context().new_stage()
     stage = omni.usd.get_context().get_stage()
@@ -148,39 +149,43 @@ def setup_isaacsim(config) -> IsaacSimWorld:
             .transform(translation=(0, -pallet.width/2, 0), rotation=(0, 0, -90))
     )
 
-    policy_factory = robo.ChainedPolicyFactory()
-    if config.direction_use_moving_avg:
-        policy_factory.append(partial(robo.MovingAvgDirectionPolicy, maxlen=config.direction_moving_avg_buffer_len))
-    else:
-        policy_factory.append(robo.IdentityDirectionPolicy)
+    plenoptic = Plenoptic()
 
-    if config.center_box_predictions:
-        policy_factory.append(partial(robo.TransformDirectionPolicy, translation=(0, 0, 0.5 * pallet.height), rotation=None))
-
-
-    robots = ru.spawn_n_robots(
-        config=config,
-        parent=grasp_frame,
-        direction_policy_factory=policy_factory,
-        n=config.n_robots,
-        visualize_direction=True
-        #TODO: you're basically keeping the arrow registry internal to the robot
+    robot = PlanningRobot(
+        name="planning_robot",
+        parent=SceneObj("/World", world_prim),
+        init_translation=config.robot_init_pose,
+        init_rotation=config.robot_init_rot,
     )
-    obj_registry.register(*robots)
 
-    fpv_vis = [
-        RolloutCamera(parent=robot, name=f"vis_{robot.name}_camera").transform(rotation=[90, 0, -90])
-        for robot in robots
-    ]
-    obj_registry.register(*fpv_vis)
-
-    debug_target = (
-            robo.DebugTarget(name="gt target", parent=grasp_frame, color=(0., 1., 0., 1.), thickness=50)
-            .transform(translation=(0, 0, pallet.height/2))
+    collision_checker = CollisionChecker(
+        robot,
+        *find_prims(world_prim, "LoadedPallet*"),
+        *find_prims(world_prim, "obstacles*"),
+        *find_prims(world_prim, "workbench*"),
     )
-    obj_registry.register(debug_target)
+
+    variance_predictor = EnsembleVarianceEstimator(config.ensemble_checkpoint_path)
+    def familiarity(obs: StereoSample):
+        variance_xyz = variance_predictor.predict(obs.left_img, obs.right_img)
+        return 3 - 1000 * float(np.max(variance_xyz))
+
+
+    obj_registry.register(robot)
 
     sim_world = SimWorld(stage_units_in_meters=1.0)
+    ru.physics_step(sim_world)
+    ru.render_step(simulation_app)
+    prm = PRM(
+        q_dim=3,
+        collision_checker=collision_checker,
+        observation_fn=plenoptic,
+        familiarity_fn=familiarity,
+        familiarity_threshold=config.familiarity_threshold,
+        bounds=[np.asarray(config.near_corner), np.asarray(config.far_corner)],
+    ).init(start_pt=np.asarray(config.robot_init_pose))
+
+    robot.prm = prm
 
     return IsaacSimWorld(
         stage, sim_world, simulation_app, config, obj_registry
@@ -193,11 +198,13 @@ def step_sim(world, keyboard_input: Optional["KeyboardFlags"]) -> Step:
     ru.render_step(world.sim_app)
     vis_images = [ru.get_image(camera) for camera in world.obj_registry.getall(RolloutCamera)]
 
-    with ru.render_step_hidden(world.sim_app, prims_to_hide=world.obj_registry.getall(robo.Robot, robo.DebugTarget)):
-        robots = world.obj_registry.getall(robo.Robot)
-        obs_actions = [robo.action_loop_once(r) for r in robots]
+    robot_views = []
+    for r in world.obj_registry.getall(PlanningRobot):
+        obs, wp = robo.action_loop_once(r)
+        robo.move(wp, r)
+        robot_views.append(Image(obs.left_img, None, r.camera.path))
 
-    return Step(vis_images + obs_actions)
+    return Step(vis_images + robot_views)
 
 def main(config):
 
