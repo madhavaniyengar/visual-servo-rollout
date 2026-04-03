@@ -1,4 +1,5 @@
 from fnmatch import fnmatch
+from typing import Callable
 
 import numpy as np
 from scipy.spatial.transform import Rotation
@@ -7,6 +8,7 @@ from datastructs import StereoSample
 
 from .rollout_datastructs import SceneObj
 from . import rollout_utils as ru
+from . import transform_utils as tu
 
 
 def _as_prim(obj):
@@ -65,19 +67,21 @@ class CollisionChecker:
 
 
 class Plenoptic:
-    def __init__(self):
+    def __init__(self, render_closure: Callable):
         from .hardwares import ZedMini
         self._camera = ZedMini("plenoptic", "/World", frequency=-1)
+        self.render = render_closure
 
-    _default_rotation = Rotation.align_vectors(
-        [[0, 1, 0]],  # target: camera z-axis should point along world y
-        [[0, 0, 1]],  # source: camera z-axis
-    )[0].as_euler('ZYX', degrees=True)
+    # _default_rotation = Rotation.align_vectors(
+    #     [[0, 1, 0]],  # target: camera z-axis should point along world y
+    #     [[0, 0, 1]],  # source: camera z-axis
+    # )[0].as_euler('xyz', degrees=True)
 
     def __call__(self, position: np.ndarray, rotation: np.ndarray = None):
-        if rotation is None:
-            rotation = self._default_rotation
+        # if rotation is None:
+        #     rotation = self._default_rotation
         self._camera.transform(position, rotation)
+        self.render()
         return ru.get_image_zed(self._camera)
 
 
@@ -106,4 +110,6 @@ class PlanningRobot(SceneObj):
         )
 
     def next_waypoint_func(self, obs: StereoSample):
+        if not self.prm.initialized:
+            self.prm.init(start_pt=tu.get_translation(ru.prim_local2world(self)))
         return self.prm.pop()

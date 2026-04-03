@@ -35,12 +35,12 @@ class IsaacSimWorld:
 @dataclass
 class Config:
     headless: bool = False
-    scene_path: str = 'visual-servo-rollout/real_workbench_cluttered.usd'
+    scene_path: str = '/home/jeffk/Downloads/real_workbench_cluttered.usd'
     n_steps: int = 100
     e_cam_init_pos: tuple[float, float, float] = (-0.5018, 0.00, 0.25)
 
-    near_corner: tuple[float, float, float] = (0.55, -0.15, 0.05)
-    far_corner: tuple[float, float, float] = (0.65, 0.15, 0.15)  # going to be defined in the box coordinate frame
+    near_corner: tuple[float, float, float] = (0.35, -0.25, 0.15)
+    far_corner: tuple[float, float, float] = (0.65, 0.25, 0.25)  # going to be defined in the box coordinate frame
     robot_init_rot: tuple[float, float, float] = (90, 0, -90) # changed this
     robot_init_pose: tuple[float, float, float] = (0.65, 0.15, 0.15)
 
@@ -149,7 +149,7 @@ def setup_isaacsim(config) -> IsaacSimWorld:
             .transform(translation=(0, -pallet.width/2, 0), rotation=(0, 0, -90))
     )
 
-    plenoptic = Plenoptic()
+    plenoptic = Plenoptic(lambda : ru.render_step(simulation_app))
 
     robot = PlanningRobot(
         name="planning_robot",
@@ -176,14 +176,17 @@ def setup_isaacsim(config) -> IsaacSimWorld:
     sim_world = SimWorld(stage_units_in_meters=1.0)
     ru.physics_step(sim_world)
     ru.render_step(simulation_app)
+
+    near = tu.transform(np.array(config.near_corner), ru.prim_local2world(grasp_frame))
+    far = tu.transform(np.array(config.far_corner), ru.prim_local2world(grasp_frame))
     prm = PRM(
         q_dim=3,
         collision_checker=collision_checker,
         observation_fn=plenoptic,
         familiarity_fn=familiarity,
         familiarity_threshold=config.familiarity_threshold,
-        bounds=[np.asarray(config.near_corner), np.asarray(config.far_corner)],
-    ).init(start_pt=np.asarray(config.robot_init_pose))
+        bounds=[near, far],
+    )
 
     robot.prm = prm
 
