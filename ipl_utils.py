@@ -72,10 +72,10 @@ class Plenoptic:
         self._camera = ZedMini("plenoptic", "/World", frequency=-1)
         self.render = render_closure
 
-    # _default_rotation = Rotation.align_vectors(
-    #     [[0, 1, 0]],  # target: camera z-axis should point along world y
-    #     [[0, 0, 1]],  # source: camera z-axis
-    # )[0].as_euler('xyz', degrees=True)
+    _default_rotation = Rotation.align_vectors(
+        [[0, -1, 0]],  # target: camera z-axis should point along world y
+        [[0, 0, 1]],  # source: camera z-axis
+    )[0].as_euler('xyz', degrees=True)
 
     def __call__(self, position: np.ndarray, rotation: np.ndarray = None):
         # if rotation is None:
@@ -112,4 +112,5 @@ class PlanningRobot(SceneObj):
     def next_waypoint_func(self, obs: StereoSample):
         if not self.prm.initialized:
             self.prm.init(start_pt=tu.get_translation(ru.prim_local2world(self)))
+            self.prm.visualize_path(list(self.prm._waypoint_queue))
         return self.prm.pop()

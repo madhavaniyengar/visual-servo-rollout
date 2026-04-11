@@ -39,13 +39,13 @@ class Config:
     n_steps: int = 100
     e_cam_init_pos: tuple[float, float, float] = (-0.5018, 0.00, 0.25)
 
-    near_corner: tuple[float, float, float] = (0.35, -0.25, 0.15)
+    near_corner: tuple[float, float, float] = (0.25, -0.25, 0.05)
     far_corner: tuple[float, float, float] = (0.65, 0.25, 0.25)  # going to be defined in the box coordinate frame
     robot_init_rot: tuple[float, float, float] = (90, 0, -90) # changed this
     robot_init_pose: tuple[float, float, float] = (0.65, 0.15, 0.15)
 
     ensemble_checkpoint_path: str = "visual-servo-rollout/prm/ensemble_variance/checkpoints"
-    familiarity_threshold: float = 1.5
+    familiarity_threshold: float = 1.0
 
     debug: bool = False
 
@@ -213,7 +213,7 @@ def main(config):
 
     world = setup_isaacsim(config)
 
-    is_done, keyboard_input = ru.is_done(config)
+    is_done, keyboard_input = ru.is_done(config, world)
     steps = []
     while not is_done():
         step_ = step_sim(world, keyboard_input)
