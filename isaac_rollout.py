@@ -20,7 +20,7 @@ import utils
 from  . import transform_utils as tu
 from .prm.prm import PRM
 from .ipl_utils import Plenoptic, PlanningRobot, CollisionChecker, find_prims
-from .prm.ensemble_variance import EnsembleVarianceEstimator
+from . import familiarity
 from .rollout_datastructs import Image, ObsAction, Step, SceneObj, RolloutCamera, SimWorld, Empty
 
 class IsaacSimWorld:
@@ -165,10 +165,7 @@ def setup_isaacsim(config) -> IsaacSimWorld:
         *find_prims(world_prim, "workbench*"),
     )
 
-    variance_predictor = EnsembleVarianceEstimator(config.ensemble_checkpoint_path)
-    def familiarity(obs: StereoSample):
-        variance_xyz = variance_predictor.predict(obs.left_img, obs.right_img)
-        return 3 - 1000 * float(np.max(variance_xyz))
+    familiarity_fn = familiarity.create("EnsembleVarianceFamiliarity", checkpoint_path=config.ensemble_checkpoint_path)
 
 
     obj_registry.register(robot)
@@ -183,7 +180,7 @@ def setup_isaacsim(config) -> IsaacSimWorld:
         q_dim=3,
         collision_checker=collision_checker,
         observation_fn=plenoptic,
-        familiarity_fn=familiarity,
+        familiarity_fn=familiarity_fn,
         familiarity_threshold=config.familiarity_threshold,
         bounds=[near, far],
     )
