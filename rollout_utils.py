@@ -143,10 +143,18 @@ def prim_at_path(path):
     from omni.isaac.core.utils.stage import get_current_stage
     return get_current_stage().GetPrimAtPath(path)
 
-def is_done(config):
+def is_done(config, world):
+    from .ipl_utils import PlanningRobot
     keyboard_input = KeyboardFlags() if config.debug else None
     countdown = (False for _ in range(config.n_steps))
+
+    def _all_paths_exhausted():
+        robots = world.obj_registry.getall(PlanningRobot)
+        return robots and all(r.prm and r.prm.exhausted for r in robots)
+
     def _is_done():
+        if _all_paths_exhausted():
+            return True
         return keyboard_input.quit_flag() if config.debug else next(countdown, True)
     return _is_done, keyboard_input
 
