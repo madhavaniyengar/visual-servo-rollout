@@ -86,14 +86,16 @@ class Plenoptic:
 
 
 class PlanningRobot(SceneObj):
-    def __init__(self, name, parent, init_translation, init_rotation):
+    def __init__(self, name, parent, init_translation, init_rotation, step_size=0.005):
         from datagen2_isaacsim.isaac_utils import create_empty
         self.path = f"{parent.path}/{name}"
         self.empty = create_empty(name, parent.path)
         super().__init__(self.path, self.empty)
         self.name = name
+        self.step_size = step_size
         self.transform(init_translation, init_rotation)
         self.prm = None
+        self._current_target = None
 
         from .hardwares import ZedMini
         self.camera = (
@@ -109,8 +111,27 @@ class PlanningRobot(SceneObj):
             color=np.array([0, 0, 255]),
         )
 
+    def _world_pos(self):
+        return tu.get_translation(ru.prim_local2world(self))
+
+    def _reached(self, pos, target):
+        return np.linalg.norm(target - pos) <= self.step_size
+
     def next_waypoint_func(self, obs: StereoSample):
         if not self.prm.initialized:
-            self.prm.init(start_pt=tu.get_translation(ru.prim_local2world(self)))
-            self.prm.visualize_path(list(self.prm._waypoint_queue))
-        return self.prm.pop()
+            self.prm.init(start_pt=self._world_pos())
+            if not self.prm.exhausted:
+                self._current_target = self.prm.pop()
+                print(f"PRM path ready: {len(self.prm._waypoint_queue) + 1} waypoints")
+            else:
+                self._current_target = self._world_pos()
+                print("PRM found no path")
+                return self._current_target
+
+        return self._current_target
+
+    @property
+    def path_complete(self):
+        if self._current_target is None:
+            return False
+        return self.prm.exhausted and self._reached(self._world_pos(), self._current_target)

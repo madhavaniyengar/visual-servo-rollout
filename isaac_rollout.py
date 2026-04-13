@@ -18,10 +18,11 @@ from datastructs import StereoSample
 import utils
 
 from  . import transform_utils as tu
+from . import familiarity as fam
 from .prm.prm import PRM
 from .ipl_utils import Plenoptic, PlanningRobot, CollisionChecker, find_prims
-from .prm.ensemble_variance import EnsembleVarianceEstimator
 from .rollout_datastructs import Image, ObsAction, Step, SceneObj, RolloutCamera, SimWorld, Empty
+# Note: EnsembleVarianceEstimator import removed — now handled inside familiarity.py
 
 class IsaacSimWorld:
     def __init__(self, stage, world, sim_app, config, obj_registry):
@@ -45,7 +46,15 @@ class Config:
     robot_init_pose: tuple[float, float, float] = (0.65, 0.15, 0.15)
 
     ensemble_checkpoint_path: str = "visual-servo-rollout/prm/ensemble_variance/checkpoints"
+    # Familiarity scorer selection. Threshold scale differs by scorer type:
+    #   EnsembleVarianceFamiliarity: scores ~[-997, 3], threshold ~1.0
+    #   ConditioningEnergyFamiliarity: scores are negative CE, threshold must be recalibrated
+    familiarity_type: str = "EnsembleVarianceFamiliarity"
     familiarity_threshold: float = 1.0
+    ff_repo_id: str = "TomNotch/familiarity-flow-onebox-8L"
+    ff_checkpoint_filename: str = "onebox_8L.ckpt"
+    ff_num_steps: int = 10
+    step_size: float = 0.005
 
     debug: bool = False
 
@@ -156,6 +165,7 @@ def setup_isaacsim(config) -> IsaacSimWorld:
         parent=SceneObj("/World", world_prim),
         init_translation=config.robot_init_pose,
         init_rotation=config.robot_init_rot,
+        step_size=config.step_size,
     )
 
     collision_checker = CollisionChecker(
@@ -165,10 +175,18 @@ def setup_isaacsim(config) -> IsaacSimWorld:
         *find_prims(world_prim, "workbench*"),
     )
 
-    variance_predictor = EnsembleVarianceEstimator(config.ensemble_checkpoint_path)
-    def familiarity(obs: StereoSample):
-        variance_xyz = variance_predictor.predict(obs.left_img, obs.right_img)
-        return 3 - 1000 * float(np.max(variance_xyz))
+    if config.familiarity_type == "ConditioningEnergyFamiliarity":
+        familiarity = fam.create(
+            config.familiarity_type,
+            repo_id=config.ff_repo_id,
+            checkpoint_filename=config.ff_checkpoint_filename,
+            num_steps=config.ff_num_steps,
+        )
+    else:
+        familiarity = fam.create(
+            config.familiarity_type,
+            checkpoint_path=config.ensemble_checkpoint_path,
+        )
 
 
     obj_registry.register(robot)

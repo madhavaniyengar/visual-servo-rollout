@@ -150,7 +150,7 @@ def is_done(config, world):
 
     def _all_paths_exhausted():
         robots = world.obj_registry.getall(PlanningRobot)
-        return robots and all(r.prm and r.prm.exhausted for r in robots)
+        return robots and all(r.prm and r.path_complete for r in robots)
 
     def _is_done():
         if _all_paths_exhausted():

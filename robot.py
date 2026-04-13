@@ -194,10 +194,12 @@ class Robot(SceneObj):
 def get_obs(robot) -> StereoSample:
     return ru.get_image_zed(robot.camera)
 
-def move(action, robot):
-    robot.transform(
-        translation=action
-    )
+def move(target, robot):
+    current_pos = tu.get_translation(ru.prim_local2parent(robot))
+    robot.transform(translation=target)
+    print(current_pos)
+    print(target)
+    pdb.set_trace()
 
 def action_loop_once(robot):
     obs = get_obs(robot)

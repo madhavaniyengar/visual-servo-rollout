@@ -1,3 +1,6 @@
 [submodule "prm"]
 	path = prm
 	url = https://github.com/aayush-fadia/integrated-planning-and-learning-project
+[submodule "Familiarity-Flow"]
+	path = Familiarity-Flow
+	url = git@github.com:Finding-Familiarity/Familiarity-Flow.git
